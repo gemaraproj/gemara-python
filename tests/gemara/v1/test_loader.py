@@ -83,6 +83,18 @@ def test_load_reads_an_open_file_object(tmp_path: Path) -> None:
         assert isinstance(load(f), ControlCatalog)
 
 
+def test_load_reads_an_open_binary_file_object(tmp_path: Path) -> None:
+    path = tmp_path / "catalog.json"
+    path.write_bytes(json.dumps(CATALOG).encode("utf-8"))
+    with path.open("rb") as f:
+        assert isinstance(load(f), ControlCatalog)
+
+
+def test_load_reads_a_string_io_stream() -> None:
+    stream = io.StringIO(json.dumps(CATALOG))
+    assert isinstance(load(stream), ControlCatalog)
+    
+
 def test_document_model_from_file_returns_its_declared_type(tmp_path: Path) -> None:
     path = tmp_path / "catalog.yaml"
     path.write_text(json.dumps(CATALOG), encoding="utf-8")
