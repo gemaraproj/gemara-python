@@ -39,7 +39,7 @@ lint = [
 
 # Needed only to regenerate the models. Pinned exactly for the same reason as
 # ruff: it decides the committed bytes the drift gate compares against.
-codegen = [{include-group = "tooling"}, "datamodel-code-generator==0.100.0"]
+codegen = [{include-group = "tooling"}, "datamodel-code-generator==0.105.0"]
 
 # IMPORTANT: re-vendoring the schema also needs `cue` on PATH, which is not
 # a Python dependency and cannot be declared here. See CONTRIBUTING.md.
