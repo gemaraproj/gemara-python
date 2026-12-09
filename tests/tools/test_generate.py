@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from typing import Any
 
 import generate
@@ -255,3 +256,15 @@ def test_recover_array_allof_element_type_leaves_non_array_allof_untouched() -> 
     collapsed = generate.recover_array_allof_element_type(schema)
     assert schema == before
     assert collapsed == 0
+
+
+def test_ruff_format_reports_missing_executable(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A missing Ruff executable should produce a clear generator error."""
+
+    def missing_ruff(*args: Any, **kwargs: Any) -> Any:
+        raise FileNotFoundError("ruff executable not found")
+
+    monkeypatch.setattr(subprocess, "run", missing_ruff)
+
+    with pytest.raises(generate.GenerateError, match="could not run ruff format"):
+        generate.ruff_format(generate.MODELS_PATH)
