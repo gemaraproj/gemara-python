@@ -348,12 +348,16 @@ __all__ = ["DOCUMENT_TYPES", "GemaraDocument", "SCHEMA_VERSION"]
 
 def ruff_format(*paths: Path) -> None:
     """Format the output so the drift gate compares formatted bytes to formatted bytes."""
-    result = subprocess.run(
-        ["ruff", "format", *(str(p) for p in paths)],
-        capture_output=True,
-        encoding="utf-8",
-        check=False,
-    )
+    try:
+        result = subprocess.run(
+            ["ruff", "format", *(str(p) for p in paths)],
+            capture_output=True,
+            encoding="utf-8",
+            check=False,
+        )
+    except OSError as exc:
+        raise GenerateError(f"could not run ruff format: {exc}") from exc
+
     if result.returncode != 0:
         raise GenerateError(f"ruff format failed: {result.stderr.strip()}")
 
