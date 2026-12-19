@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from pathlib import Path
 from typing import Any
 
 import generate
@@ -268,3 +269,52 @@ def test_ruff_format_reports_missing_executable(monkeypatch: pytest.MonkeyPatch)
 
     with pytest.raises(generate.GenerateError, match="could not run ruff format"):
         generate.ruff_format(generate.MODELS_PATH)
+
+
+def test_generate_writes_lf_line_endings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Generated models and registry must always be written with LF line endings
+    so the drift gate compares identical bytes across platforms.
+    """
+    schema = {
+        "$defs": {
+            "ArtifactType": {"enum": ["Alpha"]},
+            "Catalog": {"type": "object"},
+            "Log": {"type": "object"},
+            "Metadata": {"type": "object"},
+            "Alpha": {
+                "type": "object",
+                "properties": {"metadata": {"properties": {"type": {"const": "Alpha"}}}},
+            },
+        }
+    }
+    schema_path = tmp_path / "schemas" / "gemara-v1.schema.json"
+    provenance_path = tmp_path / "schemas" / "provenance.json"
+    package_dir = tmp_path / "src" / "gemara" / "v1"
+    models_path = package_dir / "_models.py"
+    registry_path = package_dir / "_registry.py"
+
+    schema_path.parent.mkdir(parents=True)
+    schema_path.write_text(json.dumps(schema), encoding="utf-8", newline="\n")
+    provenance_path.write_text(json.dumps({"ref": "v1.5.0"}), encoding="utf-8", newline="\n")
+
+    fake_body = (
+        "from __future__ import annotations\n\n"
+        "class Catalog(BaseModel):\n    pass\n\n\n"
+        "class Log(BaseModel):\n    pass\n\n\n"
+        "class Alpha(BaseModel):\n    pass\n"
+    )
+
+    monkeypatch.setattr(generate, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(generate, "SCHEMA_PATH", schema_path)
+    monkeypatch.setattr(generate, "PROVENANCE_PATH", provenance_path)
+    monkeypatch.setattr(generate, "PACKAGE_DIR", package_dir)
+    monkeypatch.setattr(generate, "MODELS_PATH", models_path)
+    monkeypatch.setattr(generate, "REGISTRY_PATH", registry_path)
+    monkeypatch.setattr(generate, "run_codegen", lambda _schema: fake_body)
+    monkeypatch.setattr(generate, "ruff_format", lambda *_paths: None)
+
+    assert generate._generate() == 0
+    for output in (models_path, registry_path):
+        raw = output.read_bytes()
+        assert b"\r\n" not in raw
+        assert raw.endswith(b"\n")
