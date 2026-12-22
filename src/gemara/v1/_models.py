@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+from gemara.v1._validation import ControlEvaluationBase
+
 from gemara.v1._document import GemaraDocumentModel
 
 from enum import Enum
@@ -723,7 +725,7 @@ class Control(BaseModel):
     """title describes the purpose of this control at a glance"""
 
 
-class ControlEvaluation(BaseModel):
+class ControlEvaluation(ControlEvaluationBase):
     """ControlEvaluation contains the results of evaluating a single Layer 5 control."""
 
     model_config = ConfigDict(

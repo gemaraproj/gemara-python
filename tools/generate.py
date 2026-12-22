@@ -304,6 +304,23 @@ def render_models(body: str, model_names: list[str], document_models: list[str])
             raise GenerateError(f"generated models have an unexpected declaration for document model {model!r}")
         base = "Catalog" if model.endswith("Catalog") else "Log" if model.endswith("Log") else "GemaraDocumentModel"
         body = body.replace(declaration, f"class {model}({base}):")
+    if "ControlEvaluation" in model_names:
+        declaration = "class ControlEvaluation(BaseModel):"
+
+        if body.count(declaration) != 1:
+            raise GenerateError("unexpected ControlEvaluation declaration")
+
+        body = body.replace(
+            future_import,
+            f"{future_import}\nfrom gemara.v1._validation import ControlEvaluationBase\n",
+            1,
+        )
+
+        body = body.replace(
+            declaration,
+            "class ControlEvaluation(ControlEvaluationBase):",
+            1,
+        )
     exports = "\n".join(f'    "{name}",' for name in sorted(model_names) if name not in DENYLISTED_MODEL_NAMES)
     return f"{GENERATED_MARKER}\n{body.rstrip()}\n\n\n__all__ = [\n{exports}\n]\n"
 
