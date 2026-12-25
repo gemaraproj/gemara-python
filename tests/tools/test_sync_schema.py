@@ -137,3 +137,12 @@ def test_merge_exports_unquotes_quoted_identifier_names() -> None:
     assert "reference-id" in merged["$defs"]
     assert merged["$defs"]["reference-id"] == {"type": "string"}
     assert not any('"' in key for key in merged["$defs"])
+
+
+def test_write_json_uses_lf_line_endings(tmp_path: Path) -> None:
+    """Provenance hashes the raw schema bytes, so JSON output must always use LF."""
+    path = tmp_path / "out.json"
+    sync_schema.write_json(path, {"b": 2, "a": 1})
+    raw = path.read_bytes()
+    assert b"\r\n" not in raw
+    assert raw.endswith(b"\n")

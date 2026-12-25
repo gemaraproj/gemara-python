@@ -399,8 +399,8 @@ def _generate() -> int:
     print(f"  Generated {len(model_names)} models")
 
     PACKAGE_DIR.mkdir(parents=True, exist_ok=True)
-    MODELS_PATH.write_text(render_models(body, model_names, sorted(doc_types.values())), encoding="utf-8")
-    REGISTRY_PATH.write_text(render_registry(doc_types, schema_version, model_names), encoding="utf-8")
+    MODELS_PATH.write_text(render_models(body, model_names, sorted(doc_types.values())), encoding="utf-8", newline="\n")
+    REGISTRY_PATH.write_text(render_registry(doc_types, schema_version, model_names), encoding="utf-8", newline="\n")
     ruff_format(MODELS_PATH, REGISTRY_PATH)
 
     print(f"  Wrote {MODELS_PATH.relative_to(PROJECT_ROOT)}")
