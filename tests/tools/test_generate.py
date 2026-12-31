@@ -80,6 +80,19 @@ def test_check_document_types_rejects_a_missing_discriminator() -> None:
         generate.check_document_types(schema, doc_types)
 
 
+def test_recover_assessment_log_element_type() -> None:
+    schema = json.loads(generate.SCHEMA_PATH.read_text(encoding="utf-8"))
+
+    generate.fold_hidden_definitions(schema)
+    generate.recover_assessment_log_element_type(schema)
+
+    logs = schema["$defs"]["ControlEvaluation"]["properties"]["assessment-logs"]
+
+    assert "allOf" not in logs
+    assert logs["items"] == {"$ref": "#/$defs/AssessmentLog"}
+    assert logs["minItems"] == 1
+
+
 def test_ignore_unknown_properties_reopens_closed_objects() -> None:
     """Gemara v1 evolves additively, so a v1.5.0 reader must tolerate v1.6.0 fields.
 

@@ -69,24 +69,12 @@ def test_good_fixture_validates(path: Path) -> None:
 
 @pytest.mark.parametrize("path", GOOD, ids=lambda p: p.stem)
 def test_good_fixture_round_trips(path: Path) -> None:
-    """Dumping by alias in JSON mode must not lose or rename anything.
+    """JSON-mode dumps must reach a fixed point on revalidation.
 
-    The property asserted is that the JSON-mode dump is a fixed point: re-validating
-    it and dumping again reproduces it exactly. Strict model equality (`second ==
-    first`) is deliberately NOT asserted, because it cannot hold in general.
-    `ControlEvaluation.assessment-logs` projects to `dict[str, Any]` instead of a
-    fixed element model -- NOT because it is an unconstrained CUE type (it $refs
-    the strict `_AssessmentLogStrict`/`AssessmentLog` definitions), but because its
-    schema `allOf`s three array arms and all three carry `items`, so which is
-    authoritative is ambiguous: typing it as `list[AssessmentLog]` would reject the
-    good fixture `good-evaluation-log-unstarted`, because CUE defaults
-    `requirement.reference-id` in from the control, a value the JSON Schema
-    projection cannot supply. See `recover_array_allof_element_type` in
-    `tools/generate.py`. Inside that `Any` region nothing is coerced. PyYAML parses
-    an ISO timestamp into a native `datetime` while JSON leaves it a `str`, so the
-    two representations differ by parser, not by information. The fixed point still
-    proves no key is dropped or renamed and no value changes.
-    """
+    Typed assessment logs may materialize inherited reference IDs
+    and normalize values during initial validation. The normalized
+    output must remain stable on subsequent validation."""
+
     first = load(path)
     dumped = first.model_dump(by_alias=True, mode="json", exclude_none=True)
     redumped = type(first).model_validate(dumped).model_dump(by_alias=True, mode="json", exclude_none=True)

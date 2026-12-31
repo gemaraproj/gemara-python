@@ -725,25 +725,6 @@ class Control(BaseModel):
     """title describes the purpose of this control at a glance"""
 
 
-class ControlEvaluation(ControlEvaluationBase):
-    """ControlEvaluation contains the results of evaluating a single Layer 5 control."""
-
-    model_config = ConfigDict(
-        populate_by_name=True,
-    )
-    assessment_logs: Annotated[list[dict[str, Any]], Field(alias="assessment-logs")]
-    """
-    Enforce that control reference and the assessments' references match
-    This formulation uses the control's reference if the assessment doesn't include a reference
-
-    Require start timestamp on assessments that actually executed
-    """
-    control: EntryMapping
-    message: str
-    name: str
-    result: Result
-
-
 class Entity(BaseModel):
     """Entity represents a human or tool"""
 
@@ -1125,6 +1106,25 @@ class AuditResult(BaseModel):
     """title describes this result at a glance"""
     type: ResultType
     """type classifies the nature of this result"""
+
+
+class ControlEvaluation(ControlEvaluationBase):
+    """ControlEvaluation contains the results of evaluating a single Layer 5 control."""
+
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    assessment_logs: Annotated[list[AssessmentLog], Field(alias="assessment-logs", min_length=1)]
+    """
+    Enforce that control reference and the assessments' references match
+    This formulation uses the control's reference if the assessment doesn't include a reference
+
+    Require start timestamp on assessments that actually executed
+    """
+    control: EntryMapping
+    message: str
+    name: str
+    result: Result
 
 
 class Metadata(BaseModel):

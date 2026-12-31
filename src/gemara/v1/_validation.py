@@ -1,42 +1,58 @@
-"""Structural validation for nested assessment logs."""
+"""Resolve inherited reference IDs before validating typed assessments."""
 
 from __future__ import annotations
 
-from copy import deepcopy
-from typing import TYPE_CHECKING, Any, Self
+from collections.abc import Mapping
+from typing import Any
 
 from pydantic import BaseModel, model_validator
 
-if TYPE_CHECKING:
-    from gemara.v1._models import EntryMapping
-
 
 class ControlEvaluationBase(BaseModel):
-    """Validate nested assessments without changing their representation."""
+    """Supply a parent control reference before validating assessment logs."""
 
-    if TYPE_CHECKING:
-        assessment_logs: list[dict[str, Any]]
-        control: EntryMapping
+    @model_validator(mode="before")
+    @classmethod
+    def _inherit_assessment_reference_ids(cls, data: Any) -> Any:
+        if not isinstance(data, Mapping):
+            return data
 
-    @model_validator(mode="after")
-    def _validate_assessment_logs(self) -> Self:
+        control = data.get("control")
 
-        from gemara.v1._models import AssessmentLog
+        if isinstance(control, Mapping):
+            reference_id = control.get("reference-id", control.get("reference_id"))
+        else:
+            reference_id = getattr(control, "reference_id", None)
 
-        if not self.assessment_logs:
-            raise ValueError("assessment-logs must not be empty")
+        if not isinstance(reference_id, str):
+            return data
 
-        for log in self.assessment_logs:
-            candidate = deepcopy(log)
-            requirement = candidate.get("requirement")
+        key = "assessment-logs" if "assessment-logs" in data else "assessment_logs"
 
-            if (
-                isinstance(requirement, dict)
-                and "reference-id" not in requirement
-                and "reference_id" not in requirement
-            ):
-                requirement["reference-id"] = self.control.reference_id
+        logs = data.get(key)
 
-            AssessmentLog.model_validate(candidate)
+        if not isinstance(logs, (list, tuple)):
+            return data
 
-        return self
+        normalized_logs: list[Any] = []
+
+        for log in logs:
+            if isinstance(log, Mapping):
+                requirement = log.get("requirement")
+
+                if (
+                    isinstance(requirement, Mapping)
+                    and "reference-id" not in requirement
+                    and "reference_id" not in requirement
+                ):
+                    log = {
+                        **log,
+                        "requirement": {
+                            **requirement,
+                            "reference-id": reference_id,
+                        },
+                    }
+
+            normalized_logs.append(log)
+
+        return {**data, key: normalized_logs}
