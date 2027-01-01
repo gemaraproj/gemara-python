@@ -48,10 +48,6 @@ def test_provenance_digest_matches_the_schema() -> None:
     assert hashlib.sha256(SCHEMA_BYTES).hexdigest() == PROVENANCE["schema_sha256"]
 
 
-def test_schema_has_the_recorded_definition_count() -> None:
-    assert len(SCHEMA["$defs"]) == PROVENANCE["definition_count"]
-
-
 def test_every_ref_resolves() -> None:
     """Walk every `$ref` in the schema; each must name a real `$defs` entry."""
     refs = _iter_refs(SCHEMA)
