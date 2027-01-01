@@ -6,9 +6,9 @@ Hermetic and fast: no cue, no network -- these only read the committed
 
 Cue's quoted identifiers (e.g. `#"reference-id"`) have previously produced
 dangling `$ref`s. The regression guards for that bug are unit tests on
-synthetic inputs in `tests/tools/test_sync_schema.py` -- nothing walked the real,
+synthetic inputs in `tests/tools/test_sync_release.py` -- nothing walked the real,
 vendored schema's actual `$ref`s. A future upstream ref with a second quoted
-shape `sync_schema.py` doesn't anticipate could reproduce that bug with every
+shape `sync_release.py` doesn't anticipate could reproduce that bug with every
 existing test still green. `test_every_ref_resolves` is the guard that would
 catch it.
 """

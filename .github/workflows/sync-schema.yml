@@ -1,0 +1,137 @@
+name: Sync schema
+
+# gemaraproj/gemara sends a `gemara-release` dispatch when it publishes a
+# release, and that release carries the `gemara-v1.schema.json` asset this
+# repository's models are generated from. Vendoring it here, with the fixtures
+# from the same commit, replaces the manual catch-up in #33.
+#
+# A pull request is opened even when the models do not change, because the
+# vendored schema, its provenance and SCHEMA_VERSION still move with the tag.
+on:
+  repository_dispatch:
+    types: [gemara-release]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Gemara release tag to vendor, e.g. v1.7.0
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  # One sync at a time: a second dispatch must not race the first one's branch.
+  group: sync-schema
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Vendor the release and open a pull request
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Check the requested tag
+        env:
+          # The dispatch payload comes from another repository, so it is checked
+          # before it is used anywhere, including in the branch name.
+          REF: ${{ github.event.client_payload.ref || inputs.ref }}
+        run: |
+          # vX.Y.Z, optionally a pre-release such as v1.7.0-rc.1; nothing else
+          # reaches the branch name or the sync.
+          if ! printf '%s' "$REF" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::not a release tag: '$REF'"
+            exit 1
+          fi
+          echo "REF=$REF" >> "$GITHUB_ENV"
+
+      - name: Generate an app token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          # The Gemara automation app, the same one that sends the dispatch.
+          # Its installation must allow contents and pull requests on this
+          # repository, or the pull request it opens will not run CI.
+          client-id: ${{ secrets.GEMARA_AUTOMATION_CLIENT_ID }}
+          private-key: ${{ secrets.GEMARA_AUTOMATION_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: gemara-python
+          permission-contents: write
+          permission-pull-requests: write
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          token: ${{ steps.app-token.outputs.token }}
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - run: uv sync --frozen
+
+      - name: Vendor the schema, its provenance and the fixtures
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        # Stops before writing anything when the asset's attestation does not
+        # verify against Gemara's release workflow and the tag's commit.
+        run: uv run python tools/sync_release.py --ref "$REF"
+
+      - name: Regenerate the models
+        run: uv run poe generate
+
+      - name: Open the pull request
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          branch="sync/${REF}"
+          added="$(git status --porcelain schemas/fixtures | awk '$1 == "??" || $1 == "A" { print $2 }' | sed 's#schemas/fixtures/##')"
+          removed="$(git status --porcelain schemas/fixtures | awk '$1 == "D" { print $2 }' | sed 's#schemas/fixtures/##')"
+
+          if gh pr view "$branch" >/dev/null 2>&1; then
+            echo "::notice::a pull request for ${REF} is already open"
+            exit 0
+          fi
+
+          # Re-use the branch on a re-run of the same tag instead of failing.
+          if git rev-parse --verify --quiet "origin/${branch}" >/dev/null; then
+            git switch -C "$branch" "origin/${branch}"
+          else
+            git switch -c "$branch"
+          fi
+
+          git add -A schemas src
+          if git diff --cached --quiet; then
+            echo "::notice::nothing changed for ${REF}"
+            exit 0
+          fi
+
+          login="$(gh api /user --jq .login)"
+          id="$(gh api /user --jq .id)"
+          git -c user.name="$login" -c user.email="${id}+${login}@users.noreply.github.com" \
+            commit -m "feat(schema): vendor Gemara ${REF}"
+          git push origin "$branch"
+
+          {
+            echo "Vendors the \`gemara-v1.schema.json\` asset from \`${REF}\`, its provenance, and the conformance fixtures from the same commit."
+            echo
+            echo "The asset's attestation was verified against \`gemaraproj/gemara/.github/workflows/release.yml\` and \`refs/tags/${REF}\` before anything was written."
+            echo
+            if [ -n "$added$removed" ]; then
+              echo "Fixture corpus changed, so \`SEMANTIC_GAPS\` and \`STRUCTURALLY_REJECTED\` in \`tests/test_fixtures.py\` may need the classification pass described in CONTRIBUTING:"
+              echo
+              [ -n "$added" ] && printf -- '- added: %s\n' $(echo "$added" | tr '\n' ' ')
+              [ -n "$removed" ] && printf -- '- removed: %s\n' $(echo "$removed" | tr '\n' ' ')
+              echo
+            fi
+            echo "Opened by the Gemara automation app so CI runs on this pull request."
+          } > /tmp/pr-body.md
+
+          gh pr create --title "feat(schema): vendor Gemara ${REF}" --body-file /tmp/pr-body.md --base main --head "$branch"

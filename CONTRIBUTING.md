@@ -17,11 +17,15 @@ is enough to run the linters.
 
 This consists of two steps.
 
-1. `poe sync-schema`: needs `cue` on PATH plus network
-access. It exports every `#Definition` from the upstream CUE module as JSON
-Schema, merges them into `schemas/gemara-v1.schema.json`, records the exact ref
-and digest in `schemas/provenance.json`, and re-vendors the upstream
-`good-*`/`bad-*` corpus into `schemas/fixtures/`.
+1. `poe sync-release --ref vX.Y.Z`: needs `gh` on PATH, authenticated, plus
+network access. It downloads the `gemara-v1.schema.json` asset from that
+Gemara release, verifies the asset's attestation against Gemara's release
+workflow and the tag's commit, and stops without writing anything when the
+verification fails. It then records the ref, commit and digest in
+`schemas/provenance.json` and re-vendors the upstream `good-*`/`bad-*` corpus
+from the same commit into `schemas/fixtures/`. `good-*` files that are only a
+fragment of a document (a `metadata:` block on its own) are skipped, because
+they cannot be loaded as documents.
 
 2. `poe generate`: reads the vendored schema, applies its repair passes,
 calls `datamodel-code-generator` in-process, and writes `src/gemara/v1/_models.py`
@@ -39,10 +43,16 @@ drift gate for no semantic reason. Do not add hand-picked generator flags.
 ## Bumping the schema version
 
 ```bash
-uv run poe sync-schema   # optionally --ref vX.Y.Z
+uv run poe sync-release --ref vX.Y.Z
 uv run poe generate
 uv run poe test
 ```
+
+The same three commands run in CI when Gemara publishes a release: the
+`Sync schema` workflow receives the `gemara-release` dispatch, vendors the
+asset, and opens a pull request from the automation app so CI runs on it. That
+pull request needs a person to review the diff and, when the corpus changed, to
+finish the fixture classification below.
 
 Review the diff to `schemas/` and `src/gemara/v1/_models.py` together. A field
 that got *looser* is the thing to watch for: a repair pass in `tools/generate.py`

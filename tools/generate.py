@@ -372,7 +372,7 @@ def main() -> int:
 
 def _generate() -> int:
     if not SCHEMA_PATH.exists():
-        raise GenerateError(f"{SCHEMA_PATH} is missing; run `poe sync-schema` first")
+        raise GenerateError(f"{SCHEMA_PATH} is missing; run `poe sync-release --ref <tag>` first")
 
     schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
     provenance = json.loads(PROVENANCE_PATH.read_text(encoding="utf-8"))
