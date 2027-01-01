@@ -80,6 +80,19 @@ def test_check_document_types_rejects_a_missing_discriminator() -> None:
         generate.check_document_types(schema, doc_types)
 
 
+def test_recover_assessment_log_element_type() -> None:
+    schema = json.loads(generate.SCHEMA_PATH.read_text(encoding="utf-8"))
+
+    generate.fold_hidden_definitions(schema)
+    generate.recover_assessment_log_element_type(schema)
+
+    logs = schema["$defs"]["ControlEvaluation"]["properties"]["assessment-logs"]
+
+    assert "allOf" not in logs
+    assert logs["items"] == {"$ref": "#/$defs/AssessmentLog"}
+    assert logs["minItems"] == 1
+
+
 def test_ignore_unknown_properties_reopens_closed_objects() -> None:
     """Gemara v1 evolves additively, so a v1.5.0 reader must tolerate v1.6.0 fields.
 
@@ -396,8 +409,8 @@ def test_check_model_names_accepts_schema_names() -> None:
 
 def test_recover_array_allof_element_type_leaves_identical_inline_items() -> None:
     """Gemara 1.7.0's ControlEvaluation.assessment-logs: the arms agree, but as an
-    inlined AssessmentLog. Typing it would reject logs that inherit
-    `requirement.reference-id` from the control, so it must stay loose.
+    inlined AssessmentLog. Naming that type is left to
+    `recover_assessment_log_element_type`.
     """
     item = {"type": "object", "properties": {"requirement": {"$ref": "#/$defs/EntryMapping"}}}
     node: dict[str, Any] = {"allOf": [{"items": item}, {"items": item, "minItems": 1, "type": "array"}]}

@@ -377,8 +377,8 @@ def recover_array_allof_element_type(schema: dict[str, Any]) -> int:
 
     Collapses array-only `allOf` nodes whose element type is unambiguous: one arm
     has `items`, or every arm that has `items` names the same `$ref`. Anything
-    else is left unchanged to avoid guessing, including identical inline items
-    (see `test_good_fixture_round_trips` for why assessment logs stay loose).
+    else is left unchanged to avoid guessing, including identical inline items.
+    `recover_assessment_log_element_type` handles assessment logs.
     Mutates the in-memory schema and returns the number of nodes collapsed.
     """
     collapsed = 0
@@ -449,6 +449,59 @@ def check_model_names(model_names: list[str], definitions: dict[str, Any]) -> No
         raise GenerateError(f"codegen wrote no class for {', '.join(sorted(missing))}")
 
 
+def recover_assessment_log_element_type(
+    schema: dict[str, Any],
+) -> None:
+    """Recover the assessment type after folding strict wrappers."""
+
+    properties = schema["$defs"]["ControlEvaluation"]["properties"]
+    node = properties["assessment-logs"]
+    arms = node.get("allOf")
+
+    ref = {"$ref": "#/$defs/AssessmentLog"}
+
+    typed = {
+        "type": "array",
+        "items": ref,
+        "prefixItems": [ref],
+        "minItems": 1,
+    }
+
+    inherited = {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "required": ["requirement"],
+            "properties": {
+                "requirement": {
+                    "type": "object",
+                    "required": ["reference-id"],
+                    "properties": {
+                        "reference-id": {"$ref": "#/$defs/reference-id"},
+                    },
+                },
+            },
+        },
+    }
+
+    if (
+        set(node) - {"allOf", "description"}
+        or not isinstance(arms, list)
+        or any(not isinstance(arm, dict) for arm in arms)
+    ):
+        raise GenerateError("unexpected ControlEvaluation assessment-logs schema")
+
+    shapes = [{k: v for k, v in arm.items() if k != "description"} for arm in arms]
+
+    if len(shapes) != 3 or shapes.count(typed) != 2 or shapes.count(inherited) != 1:
+        raise GenerateError("cannot safely recover ControlEvaluation assessment-logs")
+
+    properties["assessment-logs"] = {
+        **typed,
+        **{k: v for k, v in node.items() if k != "allOf"},
+    }
+
+
 def public_model_names(source: str) -> list[str]:
     """Top-level class names in the generated module, in definition order."""
     tree = ast.parse(source)
@@ -506,6 +559,23 @@ def render_models(body: str, model_names: list[str], document_models: list[str])
             raise GenerateError(f"generated models have an unexpected declaration for document model {model!r}")
         base = "Catalog" if model.endswith("Catalog") else "Log" if model.endswith("Log") else "GemaraDocumentModel"
         body = body.replace(declaration, f"class {model}({base}):")
+    if "ControlEvaluation" in model_names:
+        declaration = "class ControlEvaluation(BaseModel):"
+
+        if body.count(declaration) != 1:
+            raise GenerateError("unexpected ControlEvaluation declaration")
+
+        body = body.replace(
+            future_import,
+            f"{future_import}\nfrom gemara.v1._validation import ControlEvaluationBase\n",
+            1,
+        )
+
+        body = body.replace(
+            declaration,
+            "class ControlEvaluation(ControlEvaluationBase):",
+            1,
+        )
     exports = "\n".join(f'    "{name}",' for name in sorted(model_names) if name not in DENYLISTED_MODEL_NAMES)
     return f"{GENERATED_MARKER}\n{body.rstrip()}\n\n\n__all__ = [\n{exports}\n]\n"
 
@@ -596,6 +666,8 @@ def _generate() -> int:
 
     copies = extract_narrowed_definitions(schema)
     print(f"  Replaced {copies} inline copies of named definitions")
+
+    recover_assessment_log_element_type(schema)
 
     recovered = recover_array_allof_element_type(schema)
     print(f"  Recovered element type for {recovered} array allOf site(s)")
