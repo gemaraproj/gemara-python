@@ -382,16 +382,16 @@ def test_recover_array_allof_element_type_merges_arms_with_identical_items() -> 
 def test_check_model_names_rejects_numbered_duplicates() -> None:
     """codegen resolves a name collision by numbering, which silently renames public classes."""
     with pytest.raises(generate.GenerateError, match="Mapping1"):
-        generate.check_model_names(["MappingTarget", "Mapping1"], {"Mapping", "MappingTarget"})
+        generate.check_model_names(["MappingTarget", "Mapping1"], {"Mapping": {}, "MappingTarget": {}})
 
 
 def test_check_model_names_rejects_a_renamed_definition() -> None:
     with pytest.raises(generate.GenerateError, match="EvidenceModel"):
-        generate.check_model_names(["EvidenceModel"], {"Evidence"})
+        generate.check_model_names(["EvidenceModel"], {"Evidence": {}})
 
 
 def test_check_model_names_accepts_schema_names() -> None:
-    generate.check_model_names(["Evidence", "Mapping"], {"Evidence", "Mapping"})
+    generate.check_model_names(["Evidence", "Mapping"], {"Evidence": {}, "Mapping": {}})
 
 
 def test_recover_array_allof_element_type_leaves_identical_inline_items() -> None:
@@ -457,3 +457,82 @@ def test_extract_narrowed_definitions_ignores_unrelated_inline_objects() -> None
     before = json.loads(json.dumps(schema))
     assert generate.extract_narrowed_definitions(schema) == 0
     assert schema == before
+
+
+def test_drop_conditional_requirements_keeps_alternatives_that_type_a_property() -> None:
+    """Alternatives that give a declared property its type are a real union, not a condition."""
+    schema: dict[str, Any] = {
+        "$defs": {
+            "Doc": {
+                "type": "object",
+                "allOf": [
+                    {
+                        "anyOf": [
+                            {"properties": {"kind": {"const": "a"}, "config": {"$ref": "#/$defs/Actor"}}},
+                            {"properties": {"kind": {"const": "b"}, "config": {"$ref": "#/$defs/Role"}}},
+                        ]
+                    }
+                ],
+                "properties": {"kind": {"type": "string"}, "config": {}},
+            }
+        }
+    }
+    before = json.loads(json.dumps(schema))
+    assert generate.drop_conditional_requirements(schema) == 0
+    assert schema == before
+
+
+def _group_and_role(inline: dict[str, Any]) -> dict[str, Any]:
+    """Gemara 1.7.0's Group and Role: the same properties, but Group requires more of them."""
+    properties = {"id": {"type": "string"}, "title": {"type": "string"}, "description": {"type": "string"}}
+    return {
+        "$defs": {
+            "Role": {"type": "object", "properties": properties, "required": ["id", "title"]},
+            "Group": {"type": "object", "properties": properties, "required": ["description", "id", "title"]},
+            "Policy": {
+                "type": "object",
+                "properties": {"owner": {"type": "object", "properties": properties} | inline},
+            },
+        }
+    }
+
+
+def test_extract_narrowed_definitions_references_an_exact_copy() -> None:
+    schema = _group_and_role({"description": "who owns it", "required": ["description", "id", "title"]})
+    assert generate.extract_narrowed_definitions(schema) == 1
+    assert schema["$defs"]["Policy"]["properties"]["owner"] == {
+        "$ref": "#/$defs/Group",
+        "description": "who owns it",
+    }
+    assert schema["$defs"].keys() == {"Role", "Group", "Policy"}
+
+
+def test_extract_narrowed_definitions_rejects_an_ambiguous_base() -> None:
+    schema = _group_and_role({"required": ["description", "id", "title"]})
+    schema["$defs"]["Group"]["required"] = ["id"]
+    with pytest.raises(generate.GenerateError, match=r"'owner' in 'Policy'.*Group, Role"):
+        generate.extract_narrowed_definitions(schema)
+
+
+def test_extract_narrowed_definitions_leaves_copies_with_other_constraints() -> None:
+    """Replacing the copy would discard the extra constraint without a trace."""
+    schema = _group_and_role({"required": ["description", "id", "title"], "allOf": [{"$ref": "#/$defs/Role"}]})
+    before = json.loads(json.dumps(schema))
+    assert generate.extract_narrowed_definitions(schema) == 0
+    assert schema == before
+
+
+def test_check_model_names_rejects_any_name_the_schema_does_not_define() -> None:
+    """An inline object is named after its field, so nothing collides and no number is added."""
+    with pytest.raises(generate.GenerateError, match="Raci"):
+        generate.check_model_names(["Raci"], {})
+
+
+def test_check_model_names_rejects_a_definition_without_a_class() -> None:
+    definitions = {"Evidence": {"type": "object", "properties": {"id": {"type": "string"}}}}
+    with pytest.raises(generate.GenerateError, match="no class for Evidence"):
+        generate.check_model_names([], definitions)
+
+
+def test_check_model_names_accepts_known_inline_models() -> None:
+    generate.check_model_names(sorted(generate.INLINE_MODEL_NAMES), {})

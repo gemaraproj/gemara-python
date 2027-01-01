@@ -72,8 +72,12 @@ referential integrity via comprehensions -- that cannot survive projection into
 JSON Schema. Conditional requirements, such as a mapping needing `targets` unless
 its relationship is `no-match`, are not checked either.
 
-What still applies: required fields, enums, patterns, and length bounds. If you
-need full validation, run `cue vet` against the Gemara schemas.
+What still applies: required fields, enums, patterns, and length bounds. The
+exception is the `assessment-logs` in an `EvaluationLog`, which load as plain
+dictionaries and are not checked. To check one, validate it with `AssessmentLog`,
+filling in `requirement.reference-id` from the control first if it is left out.
+
+If you need full validation, run `cue vet` against the Gemara schemas.
 
 ## License
 

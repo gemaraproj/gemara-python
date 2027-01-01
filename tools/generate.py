@@ -210,12 +210,15 @@ def ignore_unknown_properties(schema: dict[str, Any]) -> int:
 
 
 def _is_condition(node: Any, properties: set[str]) -> bool:
-    """Whether `node` is only a presence or value condition on known properties."""
+    """Whether `node` only requires known properties or fixes their values."""
     return (
         isinstance(node, dict)
         and bool(node)
         and node.keys() <= {"properties", "required"}
-        and set(node.get("properties", {})) <= properties
+        and all(
+            name in properties and value.keys() <= {"const", "enum", "type"} and value.keys() & {"const", "enum"}
+            for name, value in node.get("properties", {}).items()
+        )
     )
 
 
@@ -227,7 +230,8 @@ def drop_conditional_requirements(schema: dict[str, Any]) -> int:
     splits the object into numbered fragments instead, so `Mapping` becomes
     `Mapping1`, `Mapping2` and `Mapping3`, renaming a public class for nothing.
 
-    An alternative that introduces a property is a real union and is left alone.
+    An alternative that introduces a property, or gives one its type, is a real
+    union and is left alone.
     Mutates `schema` and returns the number of conditions dropped.
     """
     dropped = 0
@@ -305,14 +309,20 @@ def _without_descriptions(node: Any) -> Any:
 
 
 def extract_narrowed_definitions(schema: dict[str, Any]) -> int:
-    """Name an inline copy of a definition that only makes more fields required.
+    """Point an inline copy of a definition back at a named one.
 
     CUE inlines `#Stakeholders & {assignments!: _}` where Policy uses it, and
     codegen would name that copy `Stakeholders1`. Emit it as an extension of the
     shared definition, `PolicyStakeholders`, as `inject_metadata_titles` does for
-    metadata. Mutates `schema` and returns the number of definitions extracted.
+    metadata. An exact copy becomes a plain reference.
+
+    Definitions can share a shape, as `Group` and `Role` do, so an exact match
+    wins and anything still ambiguous fails generation. A copy with other
+    constraints is left alone, since replacing it would discard them. Mutates
+    `schema` and returns the number of copies replaced.
     """
     definitions = schema["$defs"]
+    replaceable = {"type", "description", "properties", "required", "additionalProperties"}
     shapes = {
         name: _without_descriptions(definition["properties"])
         for name, definition in definitions.items()
@@ -323,18 +333,27 @@ def extract_narrowed_definitions(schema: dict[str, Any]) -> int:
         if not isinstance(definition, dict):
             continue
         for key, node in (definition.get("properties") or {}).items():
-            if not isinstance(node, dict) or not node.get("properties"):
+            if not isinstance(node, dict) or not node.get("properties") or not node.keys() <= replaceable:
                 continue
             shape = _without_descriptions(node["properties"])
             required = set(node.get("required", []))
-            for base in [name for name, candidate in shapes.items() if candidate == shape]:
-                base_required = set(definitions[base].get("required", []))
-                if not base_required < required:
-                    continue
+            bases = {
+                base: set(definitions[base].get("required", []))
+                for base, candidate in shapes.items()
+                if candidate == shape
+            }
+            exact = [base for base, base_required in bases.items() if base_required == required]
+            matches = exact or [base for base, base_required in bases.items() if base_required < required]
+            if not matches:
+                continue
+            if len(matches) > 1:
+                raise GenerateError(f"{key!r} in {owner!r} could be any of: {', '.join(sorted(matches))}")
+            base = name = matches[0]
+            if not exact:
                 name = f"{owner}{base}"
                 if name in definitions:
                     raise GenerateError(f"cannot name the narrowed {base!r} in {owner!r}: {name!r} exists")
-                narrowed = required - base_required
+                narrowed = required - bases[base]
                 definitions[name] = {
                     "allOf": [
                         {"$ref": f"#/$defs/{base}"},
@@ -345,12 +364,11 @@ def extract_narrowed_definitions(schema: dict[str, Any]) -> int:
                         },
                     ]
                 }
-                reference = {"$ref": f"#/$defs/{name}"}
-                if "description" in node:
-                    reference["description"] = node["description"]
-                definition["properties"][key] = reference
-                extracted += 1
-                break
+            reference = {"$ref": f"#/$defs/{name}"}
+            if "description" in node:
+                reference["description"] = node["description"]
+            definition["properties"][key] = reference
+            extracted += 1
     return extracted
 
 
@@ -409,19 +427,26 @@ def recover_array_allof_element_type(schema: dict[str, Any]) -> int:
     return collapsed
 
 
-def check_model_names(model_names: list[str], definitions: set[str]) -> None:
-    """Reject names codegen invented to get around a collision.
+INLINE_MODEL_NAMES = frozenset({"EnforcementMethod", "EvaluationMethod", "Model", "ReferenceId", "Type"})
+"""Public classes codegen names itself, because the schema declares them inline."""
 
-    It appends a number (`Mapping1`) or `Model` (`EvidenceModel`), which renames
-    a public class without failing anything else.
+
+def check_model_names(model_names: list[str], definitions: dict[str, Any]) -> None:
+    """Reject any difference between the generated classes and the schema's names.
+
+    codegen resolves a collision by adding a number (`Mapping1`) or `Model`
+    (`EvidenceModel`), and names an inline object after its field. Each renames a
+    public class without failing anything else. A new inline type that should be
+    public belongs in `INLINE_MODEL_NAMES`.
     """
-    invented = [
-        name
-        for name in model_names
-        if name not in definitions and (name.rstrip("0123456789") != name or name.removesuffix("Model") in definitions)
-    ]
+    generated = set(model_names)
+    invented = generated - definitions.keys() - INLINE_MODEL_NAMES
     if invented:
-        raise GenerateError(f"codegen renamed schema types: {', '.join(sorted(invented))}; add a repair pass")
+        raise GenerateError(f"codegen invented class names: {', '.join(sorted(invented))}; add a repair pass")
+    objects = {name for name, node in definitions.items() if isinstance(node, dict) and node.get("properties")}
+    missing = objects - generated
+    if missing:
+        raise GenerateError(f"codegen wrote no class for {', '.join(sorted(missing))}")
 
 
 def public_model_names(source: str) -> list[str]:
@@ -569,8 +594,8 @@ def _generate() -> int:
     negations = drop_negated_string_alternatives(schema)
     print(f"  Dropped {conditions} conditional requirement(s) and {negations} negated alternative(s)")
 
-    narrowed = extract_narrowed_definitions(schema)
-    print(f"  Extracted {narrowed} narrowed definition(s)")
+    copies = extract_narrowed_definitions(schema)
+    print(f"  Replaced {copies} inline copies of named definitions")
 
     recovered = recover_array_allof_element_type(schema)
     print(f"  Recovered element type for {recovered} array allOf site(s)")
@@ -580,7 +605,7 @@ def _generate() -> int:
 
     body = run_codegen(schema)
     model_names = public_model_names(body)
-    check_model_names(model_names, set(schema["$defs"]))
+    check_model_names(model_names, schema["$defs"])
     print(f"  Generated {len(model_names)} models")
 
     PACKAGE_DIR.mkdir(parents=True, exist_ok=True)
