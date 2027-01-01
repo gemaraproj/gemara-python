@@ -281,3 +281,271 @@ def test_ruff_format_reports_missing_executable(monkeypatch: pytest.MonkeyPatch)
 
     with pytest.raises(generate.GenerateError, match="could not run ruff format"):
         generate.ruff_format(generate.MODELS_PATH)
+
+
+def test_drop_conditional_requirements_removes_presence_conditions() -> None:
+    """Gemara 1.7.0's Mapping shape: "targets is required unless relationship is
+    no-match". Left in place, codegen emits Mapping1..3 instead of Mapping.
+    """
+    schema: dict[str, Any] = {
+        "$defs": {
+            "Mapping": {
+                "type": "object",
+                "allOf": [
+                    {"anyOf": [{"properties": {"relationship": {"enum": ["no-match"]}}}, {"required": ["targets"]}]}
+                ],
+                "properties": {"relationship": {"type": "string"}, "targets": {"type": "array"}},
+                "required": ["relationship"],
+            }
+        }
+    }
+    dropped = generate.drop_conditional_requirements(schema)
+    assert schema["$defs"]["Mapping"] == {
+        "type": "object",
+        "properties": {"relationship": {"type": "string"}, "targets": {"type": "array"}},
+        "required": ["relationship"],
+    }
+    assert dropped == 1
+
+
+def test_drop_conditional_requirements_keeps_other_allof_arms() -> None:
+    schema: dict[str, Any] = {
+        "$defs": {
+            "Doc": {
+                "type": "object",
+                "allOf": [{"$ref": "#/$defs/Base"}, {"anyOf": [{"required": ["a"]}, {"required": ["b"]}]}],
+                "properties": {"a": {}, "b": {}},
+            }
+        }
+    }
+    generate.drop_conditional_requirements(schema)
+    assert schema["$defs"]["Doc"]["allOf"] == [{"$ref": "#/$defs/Base"}]
+
+
+def test_drop_conditional_requirements_keeps_alternatives_that_add_properties() -> None:
+    """An alternative naming a property the object lacks is a real union, not a condition."""
+    schema: dict[str, Any] = {
+        "$defs": {
+            "Doc": {
+                "type": "object",
+                "allOf": [{"anyOf": [{"properties": {"extra": {"type": "string"}}}, {"required": ["a"]}]}],
+                "properties": {"a": {}},
+            }
+        }
+    }
+    before = json.loads(json.dumps(schema))
+    assert generate.drop_conditional_requirements(schema) == 0
+    assert schema == before
+
+
+def test_drop_negated_string_alternatives_keeps_the_shared_pattern() -> None:
+    """Gemara 1.7.0's Digest shape. Pydantic cannot express `not`, so codegen
+    would emit Digest1 | Digest2, where the second accepts what the first rejects.
+    """
+    schema: dict[str, Any] = {
+        "$defs": {
+            "Digest": {
+                "type": "string",
+                "pattern": "^[a-z0-9]+:.+$",
+                "anyOf": [
+                    {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
+                    {"type": "string", "not": {"pattern": "^sha256:"}},
+                ],
+            }
+        }
+    }
+    assert generate.drop_negated_string_alternatives(schema) == 1
+    assert schema["$defs"]["Digest"] == {"type": "string", "pattern": "^[a-z0-9]+:.+$"}
+
+
+def test_drop_negated_string_alternatives_leaves_plain_unions() -> None:
+    schema: dict[str, Any] = {
+        "$defs": {"EvidenceType": {"anyOf": [{"$ref": "#/$defs/ArtifactType"}, {"type": "string"}]}}
+    }
+    before = json.loads(json.dumps(schema))
+    assert generate.drop_negated_string_alternatives(schema) == 0
+    assert schema == before
+
+
+def test_recover_array_allof_element_type_merges_arms_with_identical_items() -> None:
+    """Gemara 1.7.0's evidence shape: two arms name the same element type, and
+    the constraint-only arms do not repeat `type: array`.
+    """
+    item = {"$ref": "#/$defs/Evidence"}
+    node: dict[str, Any] = {
+        "allOf": [
+            {"type": "array"},
+            {"minItems": 1},
+            {"items": item, "prefixItems": [item]},
+            {"items": item, "minItems": 1, "prefixItems": [item], "type": "array"},
+        ],
+        "description": "evidence",
+    }
+    schema: dict[str, Any] = {"$defs": {"AssessmentLog": {"properties": {"evidence": node}}}}
+    assert generate.recover_array_allof_element_type(schema) == 1
+    assert schema["$defs"]["AssessmentLog"]["properties"]["evidence"] == {
+        "items": item,
+        "minItems": 1,
+        "prefixItems": [item],
+        "type": "array",
+        "description": "evidence",
+    }
+
+
+def test_check_model_names_rejects_numbered_duplicates() -> None:
+    """codegen resolves a name collision by numbering, which silently renames public classes."""
+    with pytest.raises(generate.GenerateError, match="Mapping1"):
+        generate.check_model_names(["MappingTarget", "Mapping1"], {"Mapping": {}, "MappingTarget": {}})
+
+
+def test_check_model_names_rejects_a_renamed_definition() -> None:
+    with pytest.raises(generate.GenerateError, match="EvidenceModel"):
+        generate.check_model_names(["EvidenceModel"], {"Evidence": {}})
+
+
+def test_check_model_names_accepts_schema_names() -> None:
+    generate.check_model_names(["Evidence", "Mapping"], {"Evidence": {}, "Mapping": {}})
+
+
+def test_recover_array_allof_element_type_leaves_identical_inline_items() -> None:
+    """Gemara 1.7.0's ControlEvaluation.assessment-logs: the arms agree, but as an
+    inlined AssessmentLog. Naming that type is left to
+    `recover_assessment_log_element_type`.
+    """
+    item = {"type": "object", "properties": {"requirement": {"$ref": "#/$defs/EntryMapping"}}}
+    node: dict[str, Any] = {"allOf": [{"items": item}, {"items": item, "minItems": 1, "type": "array"}]}
+    schema: dict[str, Any] = {"$defs": {"ControlEvaluation": {"properties": {"assessment-logs": node}}}}
+    before = json.loads(json.dumps(schema))
+    assert generate.recover_array_allof_element_type(schema) == 0
+    assert schema == before
+
+
+def test_extract_narrowed_definitions_names_the_subclass_after_its_owner() -> None:
+    """Gemara 1.7.0's Policy.stakeholders: #Stakeholders with `assignments` required."""
+    props = {"assignments": {"type": "array"}, "roles": {"type": "array", "description": "general"}}
+    narrowed_props = {"assignments": {"type": "array"}, "roles": {"type": "array", "description": "policy"}}
+    schema: dict[str, Any] = {
+        "$defs": {
+            "Stakeholders": {"type": "object", "properties": props, "required": ["roles"]},
+            "Policy": {
+                "type": "object",
+                "properties": {
+                    "stakeholders": {
+                        "type": "object",
+                        "description": "who is involved",
+                        "properties": narrowed_props,
+                        "required": ["assignments", "roles"],
+                    }
+                },
+            },
+        }
+    }
+    assert generate.extract_narrowed_definitions(schema) == 1
+    assert schema["$defs"]["Policy"]["properties"]["stakeholders"] == {
+        "$ref": "#/$defs/PolicyStakeholders",
+        "description": "who is involved",
+    }
+    assert schema["$defs"]["PolicyStakeholders"] == {
+        "allOf": [
+            {"$ref": "#/$defs/Stakeholders"},
+            {
+                "type": "object",
+                "properties": {"assignments": {"type": "array"}},
+                "required": ["assignments", "roles"],
+            },
+        ]
+    }
+
+
+def test_extract_narrowed_definitions_ignores_unrelated_inline_objects() -> None:
+    schema: dict[str, Any] = {
+        "$defs": {
+            "Stakeholders": {"type": "object", "properties": {"roles": {"type": "array"}}},
+            "Policy": {
+                "type": "object",
+                "properties": {"stakeholders": {"type": "object", "properties": {"other": {"type": "string"}}}},
+            },
+        }
+    }
+    before = json.loads(json.dumps(schema))
+    assert generate.extract_narrowed_definitions(schema) == 0
+    assert schema == before
+
+
+def test_drop_conditional_requirements_keeps_alternatives_that_type_a_property() -> None:
+    """Alternatives that give a declared property its type are a real union, not a condition."""
+    schema: dict[str, Any] = {
+        "$defs": {
+            "Doc": {
+                "type": "object",
+                "allOf": [
+                    {
+                        "anyOf": [
+                            {"properties": {"kind": {"const": "a"}, "config": {"$ref": "#/$defs/Actor"}}},
+                            {"properties": {"kind": {"const": "b"}, "config": {"$ref": "#/$defs/Role"}}},
+                        ]
+                    }
+                ],
+                "properties": {"kind": {"type": "string"}, "config": {}},
+            }
+        }
+    }
+    before = json.loads(json.dumps(schema))
+    assert generate.drop_conditional_requirements(schema) == 0
+    assert schema == before
+
+
+def _group_and_role(inline: dict[str, Any]) -> dict[str, Any]:
+    """Gemara 1.7.0's Group and Role: the same properties, but Group requires more of them."""
+    properties = {"id": {"type": "string"}, "title": {"type": "string"}, "description": {"type": "string"}}
+    return {
+        "$defs": {
+            "Role": {"type": "object", "properties": properties, "required": ["id", "title"]},
+            "Group": {"type": "object", "properties": properties, "required": ["description", "id", "title"]},
+            "Policy": {
+                "type": "object",
+                "properties": {"owner": {"type": "object", "properties": properties} | inline},
+            },
+        }
+    }
+
+
+def test_extract_narrowed_definitions_references_an_exact_copy() -> None:
+    schema = _group_and_role({"description": "who owns it", "required": ["description", "id", "title"]})
+    assert generate.extract_narrowed_definitions(schema) == 1
+    assert schema["$defs"]["Policy"]["properties"]["owner"] == {
+        "$ref": "#/$defs/Group",
+        "description": "who owns it",
+    }
+    assert schema["$defs"].keys() == {"Role", "Group", "Policy"}
+
+
+def test_extract_narrowed_definitions_rejects_an_ambiguous_base() -> None:
+    schema = _group_and_role({"required": ["description", "id", "title"]})
+    schema["$defs"]["Group"]["required"] = ["id"]
+    with pytest.raises(generate.GenerateError, match=r"'owner' in 'Policy'.*Group, Role"):
+        generate.extract_narrowed_definitions(schema)
+
+
+def test_extract_narrowed_definitions_leaves_copies_with_other_constraints() -> None:
+    """Replacing the copy would discard the extra constraint without a trace."""
+    schema = _group_and_role({"required": ["description", "id", "title"], "allOf": [{"$ref": "#/$defs/Role"}]})
+    before = json.loads(json.dumps(schema))
+    assert generate.extract_narrowed_definitions(schema) == 0
+    assert schema == before
+
+
+def test_check_model_names_rejects_any_name_the_schema_does_not_define() -> None:
+    """An inline object is named after its field, so nothing collides and no number is added."""
+    with pytest.raises(generate.GenerateError, match="Raci"):
+        generate.check_model_names(["Raci"], {})
+
+
+def test_check_model_names_rejects_a_definition_without_a_class() -> None:
+    definitions = {"Evidence": {"type": "object", "properties": {"id": {"type": "string"}}}}
+    with pytest.raises(generate.GenerateError, match="no class for Evidence"):
+        generate.check_model_names([], definitions)
+
+
+def test_check_model_names_accepts_known_inline_models() -> None:
+    generate.check_model_names(sorted(generate.INLINE_MODEL_NAMES), {})
