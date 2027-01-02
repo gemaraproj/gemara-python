@@ -303,17 +303,38 @@
           "description": "End is the timestamp when the assessment concluded."
         },
         "evidence": {
-          "description": "Evidence records the raw data cited to support this assessment's opinion.",
-          "items": {
-            "$ref": "#/$defs/Evidence"
-          },
-          "minItems": 1,
-          "prefixItems": [
+          "allOf": [
             {
-              "$ref": "#/$defs/Evidence"
+              "type": "array"
+            },
+            {
+              "minItems": 1
+            },
+            {
+              "items": {
+                "$ref": "#/$defs/_EvidenceStrict"
+              },
+              "prefixItems": [
+                {
+                  "$ref": "#/$defs/_EvidenceStrict"
+                }
+              ]
+            },
+            {
+              "description": "Evidence records the raw data cited to support this assessment's opinion.",
+              "items": {
+                "$ref": "#/$defs/Evidence"
+              },
+              "minItems": 1,
+              "prefixItems": [
+                {
+                  "$ref": "#/$defs/Evidence"
+                }
+              ],
+              "type": "array"
             }
           ],
-          "type": "array"
+          "description": "Evidence records the raw data cited to support this assessment's opinion."
         },
         "message": {
           "description": "Message provides additional context about the assessment result.",
@@ -599,17 +620,38 @@
           "type": "string"
         },
         "evidence": {
-          "description": "evidence records the data sources that support this result",
-          "items": {
-            "$ref": "#/$defs/Evidence"
-          },
-          "minItems": 1,
-          "prefixItems": [
+          "allOf": [
             {
-              "$ref": "#/$defs/Evidence"
+              "type": "array"
+            },
+            {
+              "minItems": 1
+            },
+            {
+              "items": {
+                "$ref": "#/$defs/_EvidenceStrict"
+              },
+              "prefixItems": [
+                {
+                  "$ref": "#/$defs/_EvidenceStrict"
+                }
+              ]
+            },
+            {
+              "description": "evidence records the data sources that support this result",
+              "items": {
+                "$ref": "#/$defs/Evidence"
+              },
+              "minItems": 1,
+              "prefixItems": [
+                {
+                  "$ref": "#/$defs/Evidence"
+                }
+              ],
+              "type": "array"
             }
           ],
-          "type": "array"
+          "description": "evidence records the data sources that support this result"
         },
         "id": {
           "description": "id uniquely identifies this result",
@@ -1218,8 +1260,8 @@
           "description": "type specifies the type of entity interacting in the workflow"
         },
         "uri": {
-          "description": "uri is a general URI for the entity information",
-          "pattern": "^https?://[^\\s]+$",
+          "description": "uri is a general URI for the entity information.\nAny URI scheme is accepted (e.g. https, file, oci, s3, arn) so entities\nhosted outside http(s) can be referenced.",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9+.-]*:[^\\s]+$",
           "type": "string"
         },
         "version": {
@@ -1362,7 +1404,7 @@
       "description": "EvidenceMapping identifies the source from which evidence was collected.\nreference-id names the MappingReference; coordinate or entry-id gives\nspecificity within it; digest pins the observed content at collection time.",
       "properties": {
         "coordinate": {
-          "description": "coordinate is the precise location within the stream identified by reference-id\n(e.g. an API path, file path, or JSON path expression).\nDo not set if entry-id is set.",
+          "description": "coordinate is the precise location within the stream identified by reference-id\n(e.g. an API path, file path, or JSON path expression). May be combined with\nentry-id to identify a sub-location within that entry's output.",
           "type": "string"
         },
         "digest": {
@@ -1371,7 +1413,7 @@
           "type": "string"
         },
         "entry-id": {
-          "description": "entry-id identifies a specific entry within a referenced Gemara artifact.\nDo not set if coordinate is set.",
+          "description": "entry-id identifies a specific entry within a referenced Gemara artifact.\nMay be combined with coordinate to identify a sub-location within that entry's output.",
           "type": "string"
         },
         "reference-id": {
@@ -2053,8 +2095,8 @@
           "type": "string"
         },
         "url": {
-          "description": "url is the path where the artifact may be retrieved; preferably responds with Gemara-compatible YAML/JSON",
-          "pattern": "^(https?|file)://[^\\s]+$",
+          "description": "url is the path where the artifact may be retrieved; preferably responds with Gemara-compatible YAML/JSON.\nAny URI scheme is accepted (e.g. https, file, oci, s3, arn) so evidence can be\naddressed wherever it actually lives.",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9+.-]*:[^\\s]+$",
           "type": "string"
         },
         "version": {
@@ -2972,6 +3014,21 @@
     "_AssessmentLogStrict": {
       "$ref": "#/$defs/AssessmentLog",
       "description": "_AssessmentLogStrict layers the \"start required unless unexecuted\" rule on top of #AssessmentLog",
+      "type": "object"
+    },
+    "_EvidenceStrict": {
+      "$ref": "#/$defs/Evidence",
+      "additionalProperties": false,
+      "description": "_EvidenceStrict layers the \"at least one of payload or source\" rule on top of #Evidence",
+      "properties": {
+        "payload": true,
+        "source": {
+          "$ref": "#/$defs/EvidenceMapping"
+        }
+      },
+      "required": [
+        "source"
+      ],
       "type": "object"
     },
     "_MappingStrict": {

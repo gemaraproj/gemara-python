@@ -549,3 +549,36 @@ def test_check_model_names_rejects_a_definition_without_a_class() -> None:
 
 def test_check_model_names_accepts_known_inline_models() -> None:
     generate.check_model_names(sorted(generate.INLINE_MODEL_NAMES), {})
+
+
+def test_fold_hidden_definitions_folds_evidence_strict() -> None:
+    """_EvidenceStrict carries an inaccurate required constraint and folds into Evidence."""
+    schema: dict[str, Any] = {
+        "$defs": {
+            "Evidence": {"type": "object", "properties": {"source": {"type": "string"}}},
+            "_EvidenceStrict": {
+                "$ref": "#/$defs/Evidence",
+                "required": ["source"],
+                "type": "object",
+            },
+            "AuditEntry": {
+                "type": "object",
+                "properties": {"evidence": {"$ref": "#/$defs/_EvidenceStrict"}},
+            },
+        }
+    }
+    assert generate.fold_hidden_definitions(schema) == 1
+    assert "_EvidenceStrict" not in schema["$defs"]
+    assert schema["$defs"]["AuditEntry"]["properties"]["evidence"] == {"$ref": "#/$defs/Evidence"}
+
+
+def test_fold_hidden_definitions_rejects_other_constrained_hidden_defs() -> None:
+    """Only _EvidenceStrict is exempted; any other constrained hidden def must still fail."""
+    schema: dict[str, Any] = {
+        "$defs": {
+            "Evidence": {"type": "object"},
+            "_OtherStrict": {"$ref": "#/$defs/Evidence", "required": ["source"]},
+        }
+    }
+    with pytest.raises(generate.GenerateError, match="_OtherStrict"):
+        generate.fold_hidden_definitions(schema)

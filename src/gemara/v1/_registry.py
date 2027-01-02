@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from gemara.v1 import _models
 
-SCHEMA_VERSION: Final[str] = "1.5.0"
+SCHEMA_VERSION: Final[str] = "1.6.0"
 """The Gemara schema version these models were generated from."""
 
 DOCUMENT_TYPES: Final[dict[str, type[BaseModel]]] = {

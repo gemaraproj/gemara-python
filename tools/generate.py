@@ -128,8 +128,14 @@ def fold_hidden_definitions(schema: dict[str, Any]) -> int:
             continue
         if not isinstance(definition, dict):
             raise GenerateError(f"hidden definition {name!r} is not an object")
-        unsupported = set(definition) - {"$ref", "description", "type"}
         ref = definition.get("$ref")
+        # CUE exports `_EvidenceStrict`'s "at least one of payload or source"
+        # union as `"required": ["source"]`, which is wrong; fold it directly
+        # into `#/$defs/Evidence` while still failing on any other hidden def.
+        if name == "_EvidenceStrict" and ref == "#/$defs/Evidence":
+            hidden_refs[name] = ref
+            continue
+        unsupported = set(definition) - {"$ref", "description", "type"}
         if unsupported or not isinstance(ref, str) or not ref.startswith("#/$defs/"):
             raise GenerateError(f"hidden definition {name!r} cannot be safely folded")
         hidden_refs[name] = ref

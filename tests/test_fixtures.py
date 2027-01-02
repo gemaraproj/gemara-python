@@ -22,6 +22,9 @@ BAD = fixture_paths("bad-")
 STRUCTURALLY_REJECTED = {
     "bad-audit-log",
     "bad-audit-log-invalid-digest",
+    "bad-audit-log-uri-no-scheme",
+    "bad-audit-log-url-invalid-scheme",
+    "bad-audit-log-url-no-scheme",
     "bad-enforcement-log",
     "bad-enforcement-missing-log",
     "bad-mapping-document",
@@ -39,6 +42,7 @@ STRUCTURALLY_REJECTED = {
 # starts catching one, this test fails and we find out rather than never
 # noticing.
 SEMANTIC_GAPS = {
+    "bad-audit-log-evidence-neither",
     "bad-audit-log-undeclared-criteria",
     "bad-capability-invalid-group",
     "bad-control-invalid-group",
@@ -57,8 +61,8 @@ SEMANTIC_GAPS = {
 def test_the_corpus_is_fully_accounted_for() -> None:
     """Every bad-* fixture is classified; no fixture is silently ignored."""
     assert {p.stem for p in BAD} == STRUCTURALLY_REJECTED | SEMANTIC_GAPS
-    assert len(GOOD) == 19
-    assert len(BAD) == 17
+    assert len(GOOD) == 20
+    assert len(BAD) == 21
 
 
 @pytest.mark.parametrize("path", GOOD, ids=lambda p: p.stem)
