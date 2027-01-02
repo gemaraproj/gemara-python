@@ -182,15 +182,15 @@ class EvidenceMapping(BaseModel):
     coordinate: str | None = None
     """
     coordinate is the precise location within the stream identified by reference-id
-    (e.g. an API path, file path, or JSON path expression).
-    Do not set if entry-id is set.
+    (e.g. an API path, file path, or JSON path expression). May be combined with
+    entry-id to identify a sub-location within that entry's output.
     """
     digest: Annotated[str | None, Field(pattern="^[a-z0-9]+(?:[+._-][a-z0-9]+)*:[a-zA-Z0-9=_-]+$")] = None
     """digest is a cryptographic hash of the observed content at collection time; format: algorithm:encoded (e.g. sha256:abc123...)"""
     entry_id: Annotated[str | None, Field(alias="entry-id")] = None
     """
     entry-id identifies a specific entry within a referenced Gemara artifact.
-    Do not set if coordinate is set.
+    May be combined with coordinate to identify a sub-location within that entry's output.
     """
     reference_id: Annotated[str, Field(alias="reference-id")]
     """reference-id ties this evidence to a mapping-reference in the artifact's metadata"""
@@ -315,8 +315,12 @@ class MappingReference(BaseModel):
     """
     title: str
     """title describes the purpose of this mapping reference at a glance"""
-    url: Annotated[str | None, Field(pattern="^(https?|file)://[^\\s]+$")] = None
-    """url is the path where the artifact may be retrieved; preferably responds with Gemara-compatible YAML/JSON"""
+    url: Annotated[str | None, Field(pattern="^[a-zA-Z][a-zA-Z0-9+.-]*:[^\\s]+$")] = None
+    """
+    url is the path where the artifact may be retrieved; preferably responds with Gemara-compatible YAML/JSON.
+    Any URI scheme is accepted (e.g. https, file, oci, s3, arn) so evidence can be
+    addressed wherever it actually lives.
+    """
     version: str
     """version is the version identifier of the artifact being mapped to"""
 
@@ -739,8 +743,12 @@ class Entity(BaseModel):
     """name is the name of the entity"""
     type: EntityType
     """type specifies the type of entity interacting in the workflow"""
-    uri: Annotated[str | None, Field(pattern="^https?://[^\\s]+$")] = None
-    """uri is a general URI for the entity information"""
+    uri: Annotated[str | None, Field(pattern="^[a-zA-Z][a-zA-Z0-9+.-]*:[^\\s]+$")] = None
+    """
+    uri is a general URI for the entity information.
+    Any URI scheme is accepted (e.g. https, file, oci, s3, arn) so entities
+    hosted outside http(s) can be referenced.
+    """
     version: str | None = None
     """version is the version of the entity (for tools; if applicable)"""
 
@@ -890,8 +898,12 @@ class Resource(BaseModel):
     """name is the name of the entity"""
     type: EntityType
     """type specifies the type of entity interacting in the workflow"""
-    uri: Annotated[str | None, Field(pattern="^https?://[^\\s]+$")] = None
-    """uri is a general URI for the entity information"""
+    uri: Annotated[str | None, Field(pattern="^[a-zA-Z][a-zA-Z0-9+.-]*:[^\\s]+$")] = None
+    """
+    uri is a general URI for the entity information.
+    Any URI scheme is accepted (e.g. https, file, oci, s3, arn) so entities
+    hosted outside http(s) can be referenced.
+    """
     version: str | None = None
     """version is the version of the entity (for tools; if applicable)"""
     environment: str | None = None
@@ -999,8 +1011,12 @@ class Actor(BaseModel):
     """name is the name of the entity"""
     type: EntityType
     """type specifies the type of entity interacting in the workflow"""
-    uri: Annotated[str | None, Field(pattern="^https?://[^\\s]+$")] = None
-    """uri is a general URI for the entity information"""
+    uri: Annotated[str | None, Field(pattern="^[a-zA-Z][a-zA-Z0-9+.-]*:[^\\s]+$")] = None
+    """
+    uri is a general URI for the entity information.
+    Any URI scheme is accepted (e.g. https, file, oci, s3, arn) so entities
+    hosted outside http(s) can be referenced.
+    """
     version: str | None = None
     """version is the version of the entity (for tools; if applicable)"""
     contact: Contact | None = None

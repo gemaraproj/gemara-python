@@ -1,7 +1,7 @@
 {
-  "commit": "9d36c253484d14922010252bfffe58bdcd49a144",
+  "commit": "14a8b1c02e1b7152781c0af7b6bcd07012f9763c",
   "cue_version": "v0.17.1",
-  "definition_count": 93,
+  "definition_count": 94,
   "document_types": [
     "AuditLog",
     "CapabilityCatalog",
@@ -18,8 +18,8 @@
     "VectorCatalog"
   ],
   "module": "github.com/gemaraproj/gemara",
-  "ref": "v1.5.0",
+  "ref": "v1.6.0",
   "repository": "https://github.com/gemaraproj/gemara",
-  "retrieved": "2026-09-05",
-  "schema_sha256": "dbd5aa73969648ae80a7f52d28136d4682fc30d3053a441ffe3de475af98647f"
+  "retrieved": "2027-01-02",
+  "schema_sha256": "5071cc641896e9af571d2f2da77d26f258ddef24f4e06690b26ffb0d03da4279"
 }
