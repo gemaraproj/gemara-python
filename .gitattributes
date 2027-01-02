@@ -1,0 +1,4 @@
+# Ensure consistent LF line endings across platforms so raw-byte provenance
+# digests (`schemas/gemara-v1.schema.json`) and generated-model drift checks
+# match regardless of `core.autocrlf`.
+* text=auto eol=lf
